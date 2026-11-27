@@ -1,0 +1,187 @@
+// The only link between the Go gateway and the Rust security core.
+//
+// The core keeps every secret (DEI salt, ballot key, node keys) and every ballot. No message
+// below carries a key, a DEI or a plaintext ballot. The core listens on a private Unix socket.
+syntax = "proto3";
+
+package tsbt.v1;
+
+option go_package = "tsbtchain/gateway/internal/gen/tsbtv1;tsbtv1";
+
+service Core {
+  // Public (voter) calls.
+  rpc ListElections(Empty) returns (ElectionList);
+  rpc Verify(VerifyRequest) returns (VerifyResponse);
+  rpc Vote(VoteRequest) returns (VoteResponse);
+  rpc Receipt(ReceiptRequest) returns (ReceiptResponse);
+  rpc Chain(ElectionRef) returns (ChainView);
+  rpc Audit(ElectionRef) returns (AuditReport);
+  rpc Results(ElectionRef) returns (ResultView);
+
+  // Admin calls. The gateway checks the admin login before it makes them.
+  rpc AdminStatus(Empty) returns (AdminStatusView);
+  rpc CreateElection(CreateElectionRequest) returns (Election);
+  rpc SetVoters(SetVotersRequest) returns (Election);
+  rpc SetSchedule(SetScheduleRequest) returns (Election);
+  rpc Start(ElectionRef) returns (Election);
+  rpc End(ElectionRef) returns (Election);
+  rpc Declare(ElectionRef) returns (Election);
+  rpc Delete(ElectionRef) returns (Empty);
+  rpc Seal(ElectionRef) returns (SealResponse);
+  rpc Validators(ElectionRef) returns (ValidatorsView);
+  rpc SetValidator(SetValidatorRequest) returns (ValidatorsView);
+  rpc ExportVoters(ElectionRef) returns (VoterExport);
+}
+
+message Empty {}
+
+message ElectionRef {
+  string id = 1;
+}
+
+message Election {
+  string id = 1;
+  string title = 2;
+  repeated string candidates = 3;
+  string status = 4;   // draft | open | ended
+  bool declared = 5;
+  string label = 6;    // draft | scheduled | open | ending | ended
+  uint64 created_at = 7;
+  optional uint64 starts_at = 8;
+  optional uint64 ends_at = 9;
+  uint64 voters = 10;
+  uint64 votes = 11;
+}
+
+message ElectionList {
+  repeated Election elections = 1;
+}
+
+message VerifyRequest {
+  string election_id = 1;
+  string voter_id = 2;
+  string voter_name = 3;
+}
+
+message VerifyResponse {
+  bool verified = 1;
+  string token = 2;       // 7 digits, only when verified
+  uint64 expires_in = 3;  // seconds, only when verified
+}
+
+message VoteRequest {
+  string election_id = 1;
+  string token = 2;
+  uint64 choice = 3;
+}
+
+message VoteResponse {
+  string receipt = 1;
+  string status = 2;  // pending
+}
+
+message ReceiptRequest {
+  string ballot = 1;
+}
+
+message ReceiptResponse {
+  string status = 1;  // on_chain | pending | not_found
+  optional uint64 height = 2;
+  string election_id = 3;
+  string election = 4;
+}
+
+message Block {
+  uint64 height = 1;
+  string hash = 2;
+  string prev_hash = 3;
+  uint64 timestamp = 4;
+  uint64 ballots = 5;
+  repeated uint32 signers = 6;
+}
+
+message ChainView {
+  Election election = 1;
+  string chain_id = 2;
+  uint64 height = 3;
+  repeated Block blocks = 4;
+  uint64 pending = 5;
+}
+
+message AuditReport {
+  bool chain_valid = 1;
+  bool ballots_well_formed = 2;
+  uint64 ballots_on_chain = 3;
+  uint64 pending = 4;
+  uint64 voters_marked_voted = 5;
+  bool counts_consistent = 6;
+  uint64 audit_millis = 7;
+}
+
+message ResultView {
+  string title = 1;
+  string outcome = 2;  // winner | tie | no_votes
+  string winner = 3;
+  uint64 margin = 4;
+  repeated string tied = 5;
+}
+
+message AdminStatusView {
+  optional uint64 lockout_secs = 1;
+  uint64 recent_wrong_codes = 2;
+}
+
+message CreateElectionRequest {
+  string title = 1;
+  repeated string candidates = 2;
+  string voter_csv = 3;
+  optional uint64 starts_at = 4;
+  optional uint64 ends_at = 5;
+}
+
+message SetVotersRequest {
+  string election_id = 1;
+  string voter_csv = 2;
+}
+
+message SetScheduleRequest {
+  string election_id = 1;
+  optional uint64 starts_at = 2;
+  optional uint64 ends_at = 3;
+}
+
+message SealResponse {
+  optional uint64 committed_height = 1;
+}
+
+message Node {
+  uint32 id = 1;
+  string state = 2;  // honest | crashed | byzantine
+  uint64 height = 3;
+}
+
+message ValidatorsView {
+  repeated Node nodes = 1;
+  uint32 quorum = 2;
+  uint32 faults_tolerated = 3;
+  repeated string last_round = 4;
+  optional uint64 last_round_micros = 5;
+  uint64 active_tokens = 6;
+  uint64 startup_millis = 7;
+}
+
+message SetValidatorRequest {
+  string election_id = 1;
+  uint32 node = 2;
+  string state = 3;
+}
+
+message VoterRow {
+  string voter_id = 1;
+  string voter_name = 2;
+  bool voted = 3;
+}
+
+message VoterExport {
+  repeated VoterRow voters = 1;
+}
